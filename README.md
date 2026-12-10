@@ -12,6 +12,7 @@ Built for meetings, lectures and talks, with support for both **English** and **
 - **Speech-to-text**
   - English → Whisper `large-v3` via the Groq API (seconds per video, no GPU needed), or [OpenAI Whisper](https://github.com/openai/whisper) running locally
   - Hinglish → [Sarvam AI](https://www.sarvam.ai/) speech-to-text-translate (outputs English)
+- **Resilient YouTube input** — if the audio download is blocked, falls back to the video's captions
 - **Long-audio handling** — audio is split into 10-minute chunks for transcription, and long transcripts are summarised with a map-reduce chain
 - **Meeting intelligence** — auto-generated title, bullet-point summary, action items, key decisions and open questions
 - **Chat with your video** — transcript is embedded (MiniLM via ONNX) into a per-session ChromaDB collection and queried with a LangChain RAG chain
@@ -159,7 +160,7 @@ AI-Video-Assistant/
 
 - Local Whisper mode runs on CPU and is slow for long videos (~15 min for a 20-min talk); the default Groq API mode takes seconds.
 - Audio is sent in 10-minute, 16 kHz mono chunks (~19 MB each) to stay under the Groq API's 25 MB file limit.
-- On cloud hosts, YouTube sometimes blocks downloads; uploading the file directly always works.
+- On cloud hosts YouTube often blocks audio downloads. The app then retries with other yt-dlp player clients and, if still blocked, uses the video's own captions (manual or auto-generated) as the transcript. Videos without captions need to be uploaded as a file.
 - Groq's free tier has per-minute token limits, so very long transcripts may be slowed down by rate limiting.
 - Sarvam's sync API accepts ≤30 s of audio per request, so Hinglish audio is sent in 25-second pieces.
 
