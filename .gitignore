@@ -1,0 +1,15 @@
+# Secrets
+.env
+
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# Generated data
+downloades/
+vector_db/
+
+# Local tooling
+.claude/
+.vscode/
