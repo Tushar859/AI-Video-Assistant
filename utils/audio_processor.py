@@ -1,31 +1,115 @@
+import json
+import os
+import re
+
 import yt_dlp
 from pydub import AudioSegment
-import os
 
 DOWNLOAD_DIR = 'downloades'
 os.makedirs(DOWNLOAD_DIR,exist_ok = True)
 
-def download_youtube_audio(url :str) ->str:
-    output_path = os.path.join(DOWNLOAD_DIR, "%(title)s.%(ext)s")
-    ydl_opts = {
-        "format": "bestaudio/best",
-        "outtmpl": output_path,
-        "postprocessors": [
-            {
-                "key": "FFmpegExtractAudio",
-                "preferredcodec": "wav",
-                "preferredquality": "192",
-            }
-        ],
+# YouTube often blocks audio downloads from cloud servers (HTTP 403). We try
+# several yt-dlp "player clients" in turn; if all fail, callers can fall back
+# to YouTube's own captions via fetch_youtube_captions().
+PLAYER_CLIENTS = [None, ["tv"], ["android_vr"], ["web_safari"], ["mweb"]]
+
+
+def _base_opts() -> dict:
+    return {
         "quiet": True,
+        "no_warnings": True,
         # YouTube needs a JS runtime to solve its challenges (node via packages.txt on Streamlit Cloud)
         "js_runtimes": {"deno": {}, "node": {}},
     }
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        filename = ydl.prepare_filename(info).replace(".webm", ".wav").replace(".m4a", ".wav")
-    return filename
 
+
+def download_youtube_audio(url: str) -> str:
+    output_path = os.path.join(DOWNLOAD_DIR, "%(title)s.%(ext)s")
+    last_error = None
+
+    for clients in PLAYER_CLIENTS:
+        ydl_opts = {
+            **_base_opts(),
+            "format": "bestaudio/best",
+            "outtmpl": output_path,
+            "postprocessors": [
+                {
+                    "key": "FFmpegExtractAudio",
+                    "preferredcodec": "wav",
+                    "preferredquality": "192",
+                }
+            ],
+        }
+        if clients:
+            ydl_opts["extractor_args"] = {"youtube": {"player_client": clients}}
+
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(url, download=True)
+                filename = os.path.splitext(ydl.prepare_filename(info))[0] + ".wav"
+            print(f"Downloaded audio (player client: {clients[0] if clients else 'default'})")
+            return filename
+        except yt_dlp.utils.DownloadError as e:
+            last_error = e
+            print(f"Audio download failed (player client: {clients[0] if clients else 'default'}): {e}")
+
+    raise last_error
+
+
+# Caption tracks to prefer, in order: English first, then Hindi
+CAPTION_LANGS = ["en", "en-orig", "en-US", "en-GB", "en-IN", "hi", "hi-orig"]
+
+
+def _pick_caption_track(info: dict):
+    manual = info.get("subtitles") or {}
+    auto = info.get("automatic_captions") or {}
+    for tracks in (manual, auto):
+        for lang in CAPTION_LANGS:
+            if lang in tracks:
+                return lang, tracks[lang]
+    for tracks in (manual, auto):
+        for lang, fmts in tracks.items():
+            if lang.startswith("en") and "-" not in lang:
+                return lang, fmts
+    return None, None
+
+
+def _json3_to_text(data: dict) -> str:
+    words = []
+    for event in data.get("events", []):
+        for seg in event.get("segs") or []:
+            text = seg.get("utf8", "").replace("\n", " ").strip()
+            if text:
+                words.append(text)
+    return re.sub(r"\s+", " ", " ".join(words)).strip()
+
+
+def fetch_youtube_captions(url: str) -> str:
+    """Return the video's caption text (manual or auto-generated) or raise."""
+    last_error = None
+    for clients in PLAYER_CLIENTS:
+        opts = {**_base_opts(), "skip_download": True}
+        if clients:
+            opts["extractor_args"] = {"youtube": {"player_client": clients}}
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=False)
+                lang, fmts = _pick_caption_track(info)
+                if not fmts:
+                    raise RuntimeError("This video has no captions available.")
+                fmt = next((f for f in fmts if f.get("ext") == "json3"), None)
+                if fmt is None:
+                    raise RuntimeError("No json3 caption format available.")
+                data = json.loads(ydl.urlopen(fmt["url"]).read().decode("utf-8"))
+            text = _json3_to_text(data)
+            if not text:
+                raise RuntimeError("Captions were empty.")
+            print(f"Using YouTube captions ({lang}), {len(text.split())} words")
+            return text
+        except Exception as e:
+            last_error = e
+            print(f"Caption fetch failed (player client: {clients[0] if clients else 'default'}): {e}")
+    raise last_error
 
 
 def convert_to_wav(input_path: str) -> str:
@@ -70,3 +154,27 @@ def process_input(source: str) -> list:
     return chunks
 
 
+def is_url(source: str) -> bool:
+    return source.startswith("http://") or source.startswith("https://")
+
+
+def prepare_source(source: str):
+    """
+    Returns ("chunks", [wav paths]) normally, or ("transcript", text) when a
+    YouTube audio download is blocked and the video's captions are used instead.
+    """
+    source = source.strip().strip('"').strip("'").strip()
+    try:
+        return "chunks", process_input(source)
+    except yt_dlp.utils.DownloadError as audio_error:
+        if not is_url(source):
+            raise
+        print("Audio download blocked — falling back to YouTube captions...")
+        try:
+            return "transcript", fetch_youtube_captions(source)
+        except Exception as caption_error:
+            raise RuntimeError(
+                "YouTube blocked the audio download and no captions could be fetched. "
+                "Please download the video and upload the file instead. "
+                f"(audio: {audio_error}; captions: {caption_error})"
+            )

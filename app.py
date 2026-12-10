@@ -4,7 +4,7 @@ import time
 from dotenv import load_dotenv
 
 load_dotenv()  # load .env before core modules read their settings
-from utils.audio_processor import process_input
+from utils.audio_processor import prepare_source
 from core.transcriber import transcribe_all
 from core.summarizer import summarize, generate_title
 from core.extractor import extract_action_items, extract_key_decisions, extract_questions
@@ -393,11 +393,15 @@ if run_btn:
                 st.info("⚙️ Pipeline running — see sidebar for live status…")
 
             update_step("audio", "active")
-            chunks = process_input(source)
+            kind, data = prepare_source(source)
             update_step("audio", "done")
 
             update_step("transcript", "active")
-            transcript = transcribe_all(chunks, language)
+            if kind == "transcript":
+                transcript = data  # YouTube captions (audio download was blocked)
+                st.toast("YouTube blocked the audio download — using the video's captions instead.")
+            else:
+                transcript = transcribe_all(data, language)
             update_step("transcript", "done")
 
             update_step("title", "active")

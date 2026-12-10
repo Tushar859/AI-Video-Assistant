@@ -1,5 +1,5 @@
 from dotenv import load_dotenv
-from utils.audio_processor import process_input
+from utils.audio_processor import prepare_source
 from core.transcriber import transcribe_all
 from core.summarizer import summarize, generate_title
 from core.extractor import extract_action_items, extract_key_decisions, extract_questions
@@ -11,9 +11,9 @@ load_dotenv()
 def run_pipeline(source :str, language :str = "english") -> dict:
     print("starting AI Video Assistant")
 
-    chunks = process_input(source)
+    kind, data = prepare_source(source)
 
-    transcript = transcribe_all(chunks,language)
+    transcript = data if kind == "transcript" else transcribe_all(data, language)
     print(f"raw transcription (first 300 characters ) {transcript[:300]}")
 
     title = generate_title(transcript)
