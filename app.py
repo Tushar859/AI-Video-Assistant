@@ -1,6 +1,9 @@
+import os
 import streamlit as st
 import time
 from dotenv import load_dotenv
+
+load_dotenv()  # load .env before core modules read their settings
 from utils.audio_processor import process_input
 from core.transcriber import transcribe_all
 from core.summarizer import summarize, generate_title
@@ -337,6 +340,10 @@ with st.sidebar:
 
     st.markdown('<span class="badge badge-purple">Input</span>', unsafe_allow_html=True)
     source = st.text_input("YouTube URL or File Path", placeholder="https://youtube.com/watch?v=... or /path/to/file.mp4")
+    uploaded_file = st.file_uploader(
+        "…or upload an audio/video file",
+        type=["mp3", "wav", "m4a", "mp4", "mkv", "webm", "ogg", "flac", "mov"],
+    )
 
     language = st.selectbox("Language", ["english", "hinglish"], index=0)
 
@@ -362,8 +369,14 @@ st.markdown("---")
 
 # ── Run Pipeline ────────────────────────────────────────────────────────────────
 if run_btn:
+    if uploaded_file is not None:
+        os.makedirs("downloades", exist_ok=True)
+        source = os.path.join("downloades", os.path.basename(uploaded_file.name))
+        with open(source, "wb") as f:
+            f.write(uploaded_file.getbuffer())
+
     if not source.strip():
-        st.error("Please enter a YouTube URL or file path.")
+        st.error("Please enter a YouTube URL / file path, or upload a file.")
     else:
         st.session_state.pipeline_done = False
         st.session_state.result = None

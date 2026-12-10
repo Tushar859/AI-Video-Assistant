@@ -8,13 +8,13 @@ Built for meetings, lectures and talks, with support for both **English** and **
 
 ## ✨ Features
 
-- **Flexible input** — YouTube links (`youtube.com`, `youtu.be`, Shorts) or local audio/video files
+- **Flexible input** — YouTube links (`youtube.com`, `youtu.be`, Shorts), a local file path, or a direct file upload
 - **Speech-to-text**
-  - English → [OpenAI Whisper](https://github.com/openai/whisper), running locally
+  - English → Whisper `large-v3` via the Groq API (seconds per video, no GPU needed), or [OpenAI Whisper](https://github.com/openai/whisper) running locally
   - Hinglish → [Sarvam AI](https://www.sarvam.ai/) speech-to-text-translate (outputs English)
 - **Long-audio handling** — audio is split into 10-minute chunks for transcription, and long transcripts are summarised with a map-reduce chain
 - **Meeting intelligence** — auto-generated title, bullet-point summary, action items, key decisions and open questions
-- **Chat with your video** — transcript is embedded into a ChromaDB vector store and queried with a LangChain RAG chain
+- **Chat with your video** — transcript is embedded (MiniLM via ONNX) into a per-session ChromaDB collection and queried with a LangChain RAG chain
 - **Streamlit UI** with live pipeline status, plus a CLI mode
 
 ---
@@ -28,7 +28,7 @@ YouTube URL / local file
  utils/audio_processor.py   yt-dlp + FFmpeg → 16 kHz mono WAV → 10-min chunks
         │
         ▼
- core/transcriber.py        Whisper (english)  |  Sarvam AI (hinglish)
+ core/transcriber.py        Groq Whisper / local Whisper (english) | Sarvam AI (hinglish)
         │
         ▼
      transcript ───────────────┬──────────────────────────┐
@@ -53,10 +53,10 @@ All LLM calls go through a single module, `core/llm.py` (Groq via `langchain-gro
 |---|---|
 | UI | Streamlit |
 | Audio | yt-dlp, pydub, FFmpeg |
-| Speech-to-text | OpenAI Whisper (local), Sarvam AI API |
+| Speech-to-text | Whisper large-v3 (Groq API or local), Sarvam AI API |
 | LLM orchestration | LangChain (LCEL) |
 | LLM | Groq (`openai/gpt-oss-120b` by default) |
-| Embeddings | `sentence-transformers/all-MiniLM-L6-v2` |
+| Embeddings | `all-MiniLM-L6-v2` (ONNX, via ChromaDB) |
 | Vector store | ChromaDB |
 
 ---
@@ -83,7 +83,7 @@ venv\Scripts\activate
 # macOS / Linux
 source venv/bin/activate
 
-pip install -r Requirements.txt
+pip install -r requirements.txt
 ```
 
 ### 3. Configure API keys
@@ -93,7 +93,8 @@ Copy `.env.example` to `.env` and fill in your keys:
 ```env
 GROQ_API_KEY=your_groq_key          # required — https://console.groq.com/keys
 SARVAM_API_KEY=your_sarvam_key      # optional — only for Hinglish
-WHISPER_MODEL=small                 # tiny | base | small | medium | large
+TRANSCRIBE_ENGINE=groq              # groq (default) | local
+WHISPER_MODEL=small                 # local mode only: tiny | base | small | medium | large
 ```
 
 ### 4. Run
@@ -112,7 +113,9 @@ Open http://localhost:8501, paste a YouTube URL or file path in the sidebar, pic
 python main.py
 ```
 
-> The first run downloads the Whisper model (~460 MB for `small`) and the embedding model, so it takes longer.
+> The first run downloads the small embedding model (~80 MB), so it takes a bit longer.
+>
+> To transcribe offline with local Whisper instead of the Groq API: `pip install openai-whisper` and set `TRANSCRIBE_ENGINE=local`.
 
 ---
 
@@ -132,15 +135,31 @@ AI-Video-Assistant/
 │   └── rag_engine.py       # RAG chain for Q&A
 ├── utils/
 │   └── audio_processor.py  # Download, convert and chunk audio
-├── Requirements.txt
+├── requirements.txt        # Python dependencies
+├── packages.txt            # System packages (FFmpeg) for Streamlit Cloud
 └── .env.example
 ```
 
 ---
 
+## ☁️ Deploy on Streamlit Community Cloud
+
+1. Fork / push this repo to GitHub.
+2. On [share.streamlit.io](https://share.streamlit.io), create an app from the repo with `app.py` as the entry point.
+3. In **Advanced settings → Secrets**, add:
+   ```toml
+   GROQ_API_KEY = "your_groq_key"
+   SARVAM_API_KEY = "your_sarvam_key"
+   ```
+4. Deploy. `packages.txt` installs FFmpeg automatically.
+
+---
+
 ## ⚠️ Notes & Limitations
 
-- Whisper runs on CPU by default; long videos can take several minutes to transcribe. A CUDA-enabled PyTorch build speeds this up significantly.
+- Local Whisper mode runs on CPU and is slow for long videos (~15 min for a 20-min talk); the default Groq API mode takes seconds.
+- Audio is sent in 10-minute, 16 kHz mono chunks (~19 MB each) to stay under the Groq API's 25 MB file limit.
+- On cloud hosts, YouTube sometimes blocks downloads; uploading the file directly always works.
 - Groq's free tier has per-minute token limits, so very long transcripts may be slowed down by rate limiting.
 - Sarvam's sync API accepts ≤30 s of audio per request, so Hinglish audio is sent in 25-second pieces.
 

@@ -1,4 +1,3 @@
-import whisper
 import os
 import requests
 from pydub import AudioSegment
@@ -7,43 +6,65 @@ from pydub import AudioSegment
 # We slice each chunk into 25s pieces (with a 5s safety margin) before sending.
 SARVAM_PIECE_SECONDS = 25
 
-
-WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
-
-
-SARVAM_API_KEY = os.getenv("SARVAM_API_KEY")
 SARVAM_STT_TRANSLATE_URL = "https://api.sarvam.ai/speech-to-text-translate"
-SARVAM_MODEL = os.getenv("SARVAM_STT_MODEL", "saaras:v2.5")
+
+# Env vars are read lazily (at call time) so they work no matter when .env /
+# Streamlit secrets are loaded.
+def _env(name: str, default: str = None):
+    return os.getenv(name, default)
+
+
+# ── English transcription ─────────────────────────────────────────────────────
+# TRANSCRIBE_ENGINE=groq  → Groq-hosted Whisper API (fast, no GPU needed; default)
+# TRANSCRIBE_ENGINE=local → OpenAI Whisper running locally (needs torch + openai-whisper)
+
+_groq_client = None
+
+
+def transcribe_chunk_groq(chunk_path: str) -> str:
+    global _groq_client
+    from groq import Groq
+
+    if _groq_client is None:
+        _groq_client = Groq(api_key=_env("GROQ_API_KEY"))
+
+    with open(chunk_path, "rb") as f:
+        result = _groq_client.audio.transcriptions.create(
+            file=(os.path.basename(chunk_path), f.read()),
+            model=_env("GROQ_WHISPER_MODEL", "whisper-large-v3"),
+            response_format="text",
+        )
+    return result if isinstance(result, str) else result.text
+
 
 _model = None
 
 
 def load_model():
+    global _model
+    if _model is None:
+        import whisper  # optional dependency, only needed for local mode
 
-    global _model  
-
-    if _model is None: 
-        print(f"Loading Whisper model: {WHISPER_MODEL} ...")
-        _model = whisper.load_model(WHISPER_MODEL) 
+        name = _env("WHISPER_MODEL", "small")
+        print(f"Loading Whisper model: {name} ...")
+        _model = whisper.load_model(name)
         print("Whisper model loaded.")
-    return _model 
+    return _model
 
 
 def transcribe_chunk_whisper(chunk_path: str) -> str:
-
-    model = load_model()  
-
-    result = model.transcribe(chunk_path, task="transcribe")  
-    return result["text"]  
+    model = load_model()
+    result = model.transcribe(chunk_path, task="transcribe")
+    return result["text"]
 
 
 def _send_to_sarvam(piece_path: str) -> str:
     """Send one ≤30s WAV file to Sarvam and return the English transcript."""
-    headers = {"api-subscription-key": SARVAM_API_KEY}
+    headers = {"api-subscription-key": _env("SARVAM_API_KEY")}
 
     with open(piece_path, "rb") as f:
         files = {"file": (os.path.basename(piece_path), f, "audio/wav")}
-        data = {"model": SARVAM_MODEL, "with_diarization": "false"}
+        data = {"model": _env("SARVAM_STT_MODEL", "saaras:v2.5"), "with_diarization": "false"}
         response = requests.post(
             SARVAM_STT_TRANSLATE_URL,
             headers=headers,
@@ -65,7 +86,7 @@ def transcribe_chunk_sarvam(chunk_path: str) -> str:
     Sarvam sync API only accepts ≤30s audio. We split this chunk into
     25-second pieces, send each separately, and join the transcripts.
     """
-    if not SARVAM_API_KEY:
+    if not _env("SARVAM_API_KEY"):
         raise RuntimeError("SARVAM_API_KEY is not set in environment / .env")
 
     audio = AudioSegment.from_wav(chunk_path)
@@ -100,14 +121,21 @@ def transcribe_chunk(chunk_path: str, language: str = "english") -> str:
     """
     if language.lower() == "hinglish":
         return transcribe_chunk_sarvam(chunk_path)
-    return transcribe_chunk_whisper(chunk_path)
+    if _env("TRANSCRIBE_ENGINE", "groq").lower() == "local":
+        return transcribe_chunk_whisper(chunk_path)
+    return transcribe_chunk_groq(chunk_path)
 
 
 def transcribe_all(chunks: list, language: str = "english") -> str:
 
     full_transcript = "" 
 
-    engine = "Sarvam AI" if language.lower() == "hinglish" else "Whisper"
+    if language.lower() == "hinglish":
+        engine = "Sarvam AI"
+    elif _env("TRANSCRIBE_ENGINE", "groq").lower() == "local":
+        engine = "local Whisper"
+    else:
+        engine = "Groq Whisper API"
     print(f"Using {engine} for transcription.")
 
     for i, chunk in enumerate(chunks):  

@@ -37,7 +37,8 @@ def convert_to_wav(input_path: str) -> str:
 
 
 def chunk_audio(wav_path : str , chunk_minutes : int = 10) -> list:
-    audio = AudioSegment.from_wav(wav_path)
+    # 16 kHz mono keeps a 10-min chunk ~19 MB (under the 25 MB Groq API limit)
+    audio = AudioSegment.from_wav(wav_path).set_channels(1).set_frame_rate(16000)
     chunk_ms = chunk_minutes * 60 * 1000 
 
     chunks = []

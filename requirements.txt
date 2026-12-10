@@ -1,0 +1,27 @@
+# ── AI Video Assistant ── requirements.txt ─────────────────────────────────────
+# Python >= 3.10. FFmpeg binary required (see packages.txt / README).
+
+# Audio / video acquisition
+yt-dlp>=2024.4.9
+pydub>=0.25.1
+audioop-lts; python_version >= "3.13"   # pydub needs audioop, removed in Python 3.13
+
+# LLM + speech-to-text API (Groq: LLM + hosted Whisper)
+groq>=0.9.0
+langchain-groq>=0.2.0
+langchain-core>=0.2.0
+langchain-text-splitters>=0.2.0
+requests>=2.32.0
+
+# RAG pipeline (embeddings run on ONNX via chromadb — no PyTorch needed)
+chromadb>=0.5.0
+langchain-chroma>=0.1.0
+
+# UI
+streamlit>=1.35.0
+
+# Utilities
+python-dotenv>=1.0.0
+
+# Optional — local Whisper instead of the Groq API (TRANSCRIBE_ENGINE=local):
+#   pip install openai-whisper
