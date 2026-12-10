@@ -18,6 +18,8 @@ def download_youtube_audio(url :str) ->str:
             }
         ],
         "quiet": True,
+        # YouTube needs a JS runtime to solve its challenges (node via packages.txt on Streamlit Cloud)
+        "js_runtimes": {"deno": {}, "node": {}},
     }
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=True)

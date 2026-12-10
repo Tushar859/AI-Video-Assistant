@@ -13,3 +13,6 @@ vector_db/
 # Local tooling
 .claude/
 .vscode/
+
+# Streamlit local secrets
+.streamlit/secrets.toml
