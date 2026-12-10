@@ -1,3 +1,4 @@
+import html
 import os
 import streamlit as st
 import time
@@ -524,17 +525,14 @@ if st.session_state.result:
             <div style="color:var(--text-muted);font-size:0.85rem">Ask anything about your meeting transcript</div>
         </div>""", unsafe_allow_html=True)
 
-    # Chat input
-    chat_col1, chat_col2 = st.columns([5, 1], gap="small")
-    with chat_col1:
-        user_input = st.text_input("Your question", placeholder="What were the main decisions made?", label_visibility="collapsed")
-    with chat_col2:
-        send_btn = st.button("Send →", use_container_width=True)
+    # Chat input — st.chat_input submits on the first Enter/click and clears itself
+    user_input = st.chat_input("Ask about the video, e.g. What were the main decisions made?")
 
-    if send_btn and user_input.strip():
+    if user_input and user_input.strip():
+        question = user_input.strip()
         with st.spinner("Thinking…"):
-            answer = ask_question(r["rag_chain"], user_input.strip())
-        st.session_state.chat_history.append({"role": "user",      "content": user_input.strip()})
+            answer = ask_question(r["rag_chain"], question)
+        st.session_state.chat_history.append({"role": "user",      "content": html.escape(question)})
         st.session_state.chat_history.append({"role": "assistant", "content": answer})
         st.rerun()
 
