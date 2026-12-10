@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 
 load_dotenv()  # load .env before core modules read their settings
 from utils.audio_processor import prepare_source
-from core.transcriber import transcribe_all
+from core.transcriber import transcribe_all, check_transcript
 from core.summarizer import summarize, generate_title
 from core.extractor import extract_action_items, extract_key_decisions, extract_questions
 from core.rag_engine import build_rag_chain, ask_question
@@ -403,6 +403,7 @@ if run_btn:
                 st.toast("YouTube blocked the audio download — using the video's captions instead.")
             else:
                 transcript = transcribe_all(data, language)
+            check_transcript(transcript)
             update_step("transcript", "done")
 
             update_step("title", "active")

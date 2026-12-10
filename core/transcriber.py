@@ -148,4 +148,20 @@ def transcribe_all(chunks: list, language: str = "english") -> str:
 
     print("Transcription complete.")
 
-    return full_transcript.strip()  
+    return full_transcript.strip()
+
+
+MIN_TRANSCRIPT_WORDS = 5
+
+
+def check_transcript(transcript: str) -> str:
+    """Stop early when there is no real speech (music-only clips, silence).
+    Whisper tends to hallucinate a word or two on such audio, which would
+    otherwise produce a made-up title and summary."""
+    if len(transcript.split()) < MIN_TRANSCRIPT_WORDS:
+        heard = transcript.strip() or "nothing"
+        raise ValueError(
+            f"No clear speech found in this video (heard: \"{heard[:80]}\"). "
+            "It may be music-only or silent. Try a video where someone is talking."
+        )
+    return transcript

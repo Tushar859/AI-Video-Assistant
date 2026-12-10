@@ -56,6 +56,10 @@ def download_youtube_audio(url: str) -> str:
     raise last_error
 
 
+class NoCaptionsError(RuntimeError):
+    pass
+
+
 # Caption tracks to prefer, in order: English first, then Hindi
 CAPTION_LANGS = ["en", "en-orig", "en-US", "en-GB", "en-IN", "hi", "hi-orig"]
 
@@ -88,15 +92,17 @@ def fetch_youtube_captions(url: str) -> str:
     """Return the video's caption text (manual or auto-generated) or raise."""
     last_error = None
     for clients in PLAYER_CLIENTS:
-        opts = {**_base_opts(), "skip_download": True}
+        opts = {**_base_opts(), "skip_download": True, "ignore_no_formats_error": True}
         if clients:
             opts["extractor_args"] = {"youtube": {"player_client": clients}}
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(url, download=False)
+                # process=False skips video-format selection, which can fail
+                # ("Requested format is not available") even though captions exist
+                info = ydl.extract_info(url, download=False, process=False)
                 lang, fmts = _pick_caption_track(info)
                 if not fmts:
-                    raise RuntimeError("This video has no captions available.")
+                    raise NoCaptionsError("This video has no captions on YouTube.")
                 fmt = next((f for f in fmts if f.get("ext") == "json3"), None)
                 if fmt is None:
                     raise RuntimeError("No json3 caption format available.")
@@ -106,6 +112,8 @@ def fetch_youtube_captions(url: str) -> str:
                 raise RuntimeError("Captions were empty.")
             print(f"Using YouTube captions ({lang}), {len(text.split())} words")
             return text
+        except NoCaptionsError:
+            raise
         except Exception as e:
             last_error = e
             print(f"Caption fetch failed (player client: {clients[0] if clients else 'default'}): {e}")
@@ -174,7 +182,7 @@ def prepare_source(source: str):
             return "transcript", fetch_youtube_captions(source)
         except Exception as caption_error:
             raise RuntimeError(
-                "YouTube blocked the audio download and no captions could be fetched. "
-                "Please download the video and upload the file instead. "
-                f"(audio: {audio_error}; captions: {caption_error})"
-            )
+                "YouTube blocked the audio download from this server, and the captions "
+                f"fallback did not work ({caption_error}). "
+                "Please download the video and upload the file using the uploader in the sidebar."
+            ) from audio_error

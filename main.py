@@ -1,6 +1,6 @@
 from dotenv import load_dotenv
 from utils.audio_processor import prepare_source
-from core.transcriber import transcribe_all
+from core.transcriber import transcribe_all, check_transcript
 from core.summarizer import summarize, generate_title
 from core.extractor import extract_action_items, extract_key_decisions, extract_questions
 from core.rag_engine import build_rag_chain, ask_question
@@ -14,6 +14,7 @@ def run_pipeline(source :str, language :str = "english") -> dict:
     kind, data = prepare_source(source)
 
     transcript = data if kind == "transcript" else transcribe_all(data, language)
+    check_transcript(transcript)
     print(f"raw transcription (first 300 characters ) {transcript[:300]}")
 
     title = generate_title(transcript)
